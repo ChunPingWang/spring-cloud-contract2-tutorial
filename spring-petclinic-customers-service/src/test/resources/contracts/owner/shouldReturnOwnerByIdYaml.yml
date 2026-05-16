@@ -1,0 +1,32 @@
+# Lab 6: 同樣的 owner-by-id 契約,改用 YAML 格式撰寫。
+# 對不熟悉 Groovy DSL 的團隊更友善,結構也更直觀。
+name: should_return_owner_by_id_yaml
+description: 與 Groovy 版相同的 GET /owners/1 契約,展示 YAML 寫法
+request:
+  method: GET
+  url: /owners/1
+  headers:
+    Accept: application/json
+response:
+  status: 200
+  headers:
+    Content-Type: application/json
+  body:
+    id: 1
+    firstName: "George"
+    lastName: "Franklin"
+    address: "110 W. Liberty St."
+    city: "Madison"
+    telephone: "6085551023"
+    pets: []
+  matchers:
+    body:
+      - path: $.id
+        type: by_regex
+        value: "[0-9]+"
+      - path: $.firstName
+        type: by_regex
+        value: "[A-Za-z]+"
+      - path: $.telephone
+        type: by_regex
+        value: "[0-9]{10}"
