@@ -237,129 +237,80 @@ graph TB
 
 ### 5.1 Producer 端 — 契約驗證 (Lab 1, 3)
 
-```
-┌──────────┐    ┌───────────────┐    ┌──────────────┐    ┌──────────────┐
-│ Developer│    │ Maven Plugin  │    │ Generated    │    │ MockMvc +    │
-│          │    │ (Contract)    │    │ OwnerTest    │    │ Mocked Repo  │
-└─────┬────┘    └───────┬───────┘    └──────┬───────┘    └──────┬───────┘
-      │                 │                   │                   │
-      │ 1. 寫契約       │                   │                   │
-      │   shouldReturn  │                   │                   │
-      │   AllOwners     │                   │                   │
-      │   .groovy       │                   │                   │
-      ├────────────────▶│                   │                   │
-      │                 │                   │                   │
-      │ 2. mvn install  │                   │                   │
-      ├────────────────▶│                   │                   │
-      │                 │                   │                   │
-      │                 │ 3. 解析契約       │                   │
-      │                 │   → 生成 Java 測試│                   │
-      │                 ├──────────────────▶│                   │
-      │                 │                   │                   │
-      │                 │                   │ 4. extends        │
-      │                 │                   │   BaseContractTest│
-      │                 │                   │   ├ Mockito mock  │
-      │                 │                   │   │  Repository   │
-      │                 │                   │   └ RestAssured   │
-      │                 │                   │     MockMvc       │
-      │                 │                   ├──────────────────▶│
-      │                 │                   │                   │
-      │                 │                   │ 5. GET /owners    │
-      │                 │                   │                   │
-      │                 │                   │◀──────────────────┤
-      │                 │                   │   200 OK + JSON   │
-      │                 │                   │                   │
-      │                 │ 6. 斷言 status/   │                   │
-      │                 │   header/body     │                   │
-      │                 │◀──────────────────┤                   │
-      │                 │                   │                   │
-      │                 │ 7. 打包 stubs.jar │                   │
-      │                 │   → 安裝到 ~/.m2  │                   │
-      │◀────────────────┤                   │                   │
-      │   BUILD SUCCESS │                   │                   │
-      │                 │                   │                   │
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Dev as Developer
+    participant Plugin as Maven Plugin<br/>(spring-cloud-contract)
+    participant Test as Generated<br/>OwnerTest
+    participant Mvc as MockMvc +<br/>Mocked Repo
+
+    Dev->>Plugin: 寫契約 shouldReturnAllOwners.groovy
+    Dev->>Plugin: mvn install
+    Plugin->>Test: 解析契約 → 生成 Java 測試
+    Test->>Mvc: extends BaseContractTest<br/>(Mockito mock Repository,<br/>RestAssuredMockMvc standalone)
+    Test->>Mvc: GET /owners
+    Mvc-->>Test: 200 OK + JSON
+    Test-->>Plugin: 斷言 status / header / body
+    Plugin-->>Dev: 打包 *-stubs.jar 安裝到 ~/.m2<br/>✅ BUILD SUCCESS
 ```
 
 ### 5.2 Consumer 端 — Stub Runner 測試 (Lab 2, 4)
 
-```
-┌──────────┐  ┌──────────────────┐  ┌────────────┐  ┌──────────────┐
-│ Developer│  │ Consumer Test    │  │ Stub Runner│  │ WireMock     │
-│          │  │ (api-gateway)    │  │            │  │ @ port 8090  │
-└─────┬────┘  └────────┬─────────┘  └──────┬─────┘  └──────┬───────┘
-      │                │                   │               │
-      │ 1. mvn test    │                   │               │
-      ├───────────────▶│                   │               │
-      │                │                   │               │
-      │                │ 2. @AutoConfigure │               │
-      │                │    StubRunner     │               │
-      │                ├──────────────────▶│               │
-      │                │                   │               │
-      │                │                   │ 3. 從 ~/.m2   │
-      │                │                   │   載入        │
-      │                │                   │   stubs.jar   │
-      │                │                   │               │
-      │                │                   │ 4. 啟動 8090  │
-      │                │                   ├──────────────▶│
-      │                │                   │   註冊 stub   │
-      │                │                   │   mappings    │
-      │                │                   │               │
-      │                │ 5. WebClient      │               │
-      │                │   GET /owners/1   │               │
-      │                ├───────────────────────────────────▶│
-      │                │                   │               │
-      │                │                   │               │ 6. 比對 stub
-      │                │                   │               │    回 JSON
-      │                │◀───────────────────────────────────┤
-      │                │   200 + Owner DTO │               │
-      │                │                   │               │
-      │                │ 7. assertThat     │               │
-      │                │   (firstName)     │               │
-      │                │   ==              │               │
-      │                │   "George"        │               │
-      │                │                   │               │
-      │◀───────────────┤                   │               │
-      │  BUILD SUCCESS │                   │               │
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Dev as Developer
+    participant CT as Consumer Test<br/>(api-gateway)
+    participant SR as Stub Runner
+    participant WM as WireMock<br/>@ port 8090
+
+    Dev->>CT: mvn test
+    CT->>SR: @AutoConfigureStubRunner
+    SR->>SR: 從 ~/.m2 載入 stubs.jar
+    SR->>WM: 啟動 WireMock @ 8090<br/>註冊 stub mappings
+    CT->>WM: WebClient GET /owners/1
+    WM-->>CT: 200 OK + Owner JSON<br/>(比對 stub mapping)
+    CT->>CT: assertThat(owner.firstName)<br/>.isEqualTo("George")
+    CT-->>Dev: ✅ BUILD SUCCESS
 ```
 
 ### 5.3 完整 CDC 工作流程
 
-```
-       Producer 開發迴圈                       Consumer 開發迴圈
-       ─────────────────                       ────────────────
+```mermaid
+flowchart TB
+    subgraph Producer["Producer 開發迴圈"]
+        direction TB
+        P1["1. 收到 Consumer 需求<br/>(或主動定義新 API)"]
+        P2["2. 在 contracts/ 寫契約<br/>(Groovy / YAML)"]
+        P3["3. mvn install<br/>• 生成測試<br/>• 跑驗證<br/>• 產 stubs.jar"]
+        P4["4. 實作 Controller (或修正)"]
+        PR["❌ 任何 Producer 偏離契約<br/>→ Producer build 紅燈"]
+        P1 --> P2 --> P3 --> P4 --> PR
+    end
 
-       1. 收到 Consumer 需求
-            (或主動定義新 API)
-                │
-                ▼
-       2. 在 contracts/ 寫契約
-            (Groovy / YAML)
-                │
-                ▼
-       3. mvn install
-            ├─ 生成測試
-            ├─ 跑驗證
-            └─ 產 stubs.jar  ──── deploy 到 Nexus ────┐
-                │                                      │
-                ▼                                      │
-       4. 實作 Controller                              │
-            (或修正)                                   │
-                │                                      ▼
-                │                            5. @AutoConfigureStubRunner
-                │                                 拉最新 stubs.jar
-                │                                      │
-                │                                      ▼
-                │                            6. 寫 Consumer 測試
-                │                                 (用 DTO 反序列化)
-                │                                      │
-                │                                      ▼
-                │                            7. mvn test
-                │                                 ├─ 啟 WireMock
-                │                                 └─ 對 stub 發請求
-                │                                      │
-                ▼                                      ▼
-       任何 Producer 偏離契約              任何 Consumer 偏離契約
-        Producer build 紅燈                  Consumer build 紅燈
+    Nexus[("Nexus / Artifact Repo")]
+
+    subgraph Consumer["Consumer 開發迴圈"]
+        direction TB
+        C5["5. @AutoConfigureStubRunner<br/>拉最新 stubs.jar"]
+        C6["6. 寫 Consumer 測試<br/>(用 DTO 反序列化)"]
+        C7["7. mvn test<br/>• 啟 WireMock<br/>• 對 stub 發請求"]
+        CR["❌ 任何 Consumer 偏離契約<br/>→ Consumer build 紅燈"]
+        C5 --> C6 --> C7 --> CR
+    end
+
+    P3 -- "deploy stubs.jar" --> Nexus
+    Nexus -- "pull stubs.jar" --> C5
+
+    classDef producer fill:#e8f5e1,stroke:#3a8a3a,stroke-width:2px
+    classDef consumer fill:#e0f0ff,stroke:#3068a8,stroke-width:2px
+    classDef nexus fill:#fff4d0,stroke:#a8782a,stroke-width:1px
+    classDef alert fill:#ffe0e0,stroke:#b03030,stroke-width:2px
+    class P1,P2,P3,P4 producer
+    class C5,C6,C7 consumer
+    class Nexus nexus
+    class PR,CR alert
 ```
 
 ---
