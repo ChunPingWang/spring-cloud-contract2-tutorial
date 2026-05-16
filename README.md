@@ -90,115 +90,146 @@ Consumer 不知情                   契約測試自動失敗
 
 ### 服務組成
 
-```
-                ┌───────────────────────────┐
-                │     spring-petclinic-     │
-                │       api-gateway         │  ← Consumer
-                │ (Spring Cloud Gateway)    │     (WebFlux)
-                │   port 8080               │
-                └────────────┬──────────────┘
-                             │
-              ┌──────────────┼──────────────┐
-              │              │              │
-              ▼              ▼              ▼
-   ┌──────────────────┐ ┌──────────────────┐ ┌──────────────────┐
-   │   customers-     │ │     visits-      │ │      vets-       │
-   │    service       │ │    service       │ │    service       │
-   │  port 8081       │ │   port 8082      │ │   port 8083      │
-   │  (Producer)      │ │   (Producer)     │ │   (Producer)     │
-   │                  │ │                  │ │                  │
-   │ Owner / Pet API  │ │  Visit API       │ │  Vet API         │
-   └────────┬─────────┘ └────────┬─────────┘ └────────┬─────────┘
-            │                    │                    │
-            ▼                    ▼                    ▼
-       ┌────────┐           ┌────────┐           ┌────────┐
-       │ MySQL  │           │ MySQL  │           │ MySQL  │
-       │/HSQLDB │           │/HSQLDB │           │/HSQLDB │
-       └────────┘           └────────┘           └────────┘
+```mermaid
+graph TB
+    Gateway["spring-petclinic-api-gateway<br/>Spring Cloud Gateway · WebFlux<br/>port 8080<br/><b>Consumer</b>"]
 
-   ┌─────────────────────────────────────────────────────────────┐
-   │  基礎設施服務:                                              │
-   │   - config-server     (port 8888) — 統一設定中心            │
-   │   - discovery-server  (port 8761) — Eureka 服務發現         │
-   │   - admin-server      (port 9090) — Spring Boot Admin       │
-   └─────────────────────────────────────────────────────────────┘
+    Customers["customers-service<br/>port 8081 · <b>Producer</b><br/>Owner / Pet API"]
+    Visits["visits-service<br/>port 8082 · <b>Producer</b><br/>Visit API"]
+    Vets["vets-service<br/>port 8083 · <b>Producer</b><br/>Vet API"]
+
+    DBC[("MySQL / HSQLDB")]
+    DBV[("MySQL / HSQLDB")]
+    DBT[("MySQL / HSQLDB")]
+
+    Gateway --> Customers
+    Gateway --> Visits
+    Gateway --> Vets
+
+    Customers --> DBC
+    Visits --> DBV
+    Vets --> DBT
+
+    subgraph Infrastructure["基礎設施服務"]
+        Config["config-server<br/>port 8888<br/>統一設定中心"]
+        Discovery["discovery-server<br/>port 8761<br/>Eureka 服務發現"]
+        Admin["admin-server<br/>port 9090<br/>Spring Boot Admin"]
+    end
+
+    Gateway -.註冊/發現.-> Discovery
+    Customers -.註冊/發現.-> Discovery
+    Visits -.註冊/發現.-> Discovery
+    Vets -.註冊/發現.-> Discovery
+
+    classDef consumer fill:#e0f0ff,stroke:#3068a8,stroke-width:2px
+    classDef producer fill:#e8f5e1,stroke:#3a8a3a,stroke-width:2px
+    classDef infra fill:#f8f0e0,stroke:#a8702a,stroke-width:1px
+    class Gateway consumer
+    class Customers,Visits,Vets producer
+    class Config,Discovery,Admin infra
 ```
 
 ### 契約測試在架構中的位置
 
-```
-┌──────────────────────────────────────────────────────────────────┐
-│                  Spring Cloud Contract 在哪裡介入                  │
-└──────────────────────────────────────────────────────────────────┘
+```mermaid
+graph LR
+    subgraph Producer["customers-service (Producer)"]
+        direction TB
+        P1["1. 撰寫契約<br/>src/test/resources/contracts/"]
+        P2["2. mvn install<br/>• 自動生成 OwnerTest<br/>&nbsp;&nbsp;(extends BaseContractTest)<br/>• 跑測試驗證真實 Controller<br/>• 打包 *-stubs.jar"]
+        P3["✅ 契約驗證 PASS<br/>Producer 實作沒走偏"]
+        P1 --> P2 --> P3
+    end
 
-  customers-service (Producer)            api-gateway (Consumer)
-  ──────────────────────────              ─────────────────────────
-       │                                       │
-       │ 1. 撰寫契約                          │
-       │    src/test/resources/contracts/      │
-       │                                       │
-       │ 2. mvn install                        │
-       │    ├─ 自動生成 OwnerTest              │
-       │    │  (繼承 BaseContractTest)         │
-       │    ├─ 跑測試驗證真實 Controller       │
-       │    └─ 打包 *-stubs.jar 到 ~/.m2       │
-       │                                       │
-       │ 3. ──── stubs.jar 透過 ~/.m2 ────────▶│
-       │                                       │
-       │                                       │ 4. mvn test
-       │                                       │    ├─ @AutoConfigureStubRunner
-       │                                       │    ├─ 載入 stubs.jar
-       │                                       │    ├─ 啟動 WireMock @ 8090
-       │                                       │    └─ Consumer 測試對 stub
-       │                                       │       發出真實 HTTP 請求
-       ▼                                       ▼
-  契約驗證 PASS                          Consumer 整合測試 PASS
-  Producer 實作沒走偏                    Consumer 反序列化沒走偏
+    subgraph Maven["~/.m2 (local Maven repo)"]
+        Stub[("*-stubs.jar")]
+    end
+
+    subgraph Consumer["api-gateway (Consumer)"]
+        direction TB
+        C1["4. mvn test<br/>• @AutoConfigureStubRunner<br/>• 載入 stubs.jar<br/>• 啟動 WireMock @ 8090<br/>• 對 stub 發 HTTP 請求"]
+        C2["✅ Consumer 整合測試 PASS<br/>Consumer 反序列化沒走偏"]
+        C1 --> C2
+    end
+
+    P2 -- "3. install" --> Stub
+    Stub -- "5. resolve" --> C1
+
+    classDef producer fill:#e8f5e1,stroke:#3a8a3a,stroke-width:2px
+    classDef consumer fill:#e0f0ff,stroke:#3068a8,stroke-width:2px
+    classDef maven fill:#fff4d0,stroke:#a8782a,stroke-width:1px
+    class P1,P2,P3 producer
+    class C1,C2 consumer
+    class Stub maven
 ```
 
 ---
 
 ## 4. 資料模型 (ER Diagram)
 
+```mermaid
+erDiagram
+    Owner ||--o{ Pet : "owns"
+    PetType ||--o{ Pet : "categorises"
+    Pet ||..o{ Visit : "referenced by pet_id (cross-service)"
+
+    Owner {
+        INT id PK
+        STR first_name
+        STR last_name
+        STR address
+        STR city
+        STR telephone "10 digits"
+    }
+    Pet {
+        INT id PK
+        STR name
+        DATE birth_date
+        INT type_id FK
+        INT owner_id FK
+    }
+    PetType {
+        INT id PK
+        STR name
+    }
+    Visit {
+        INT id PK
+        INT pet_id "logical FK across services"
+        DATE visit_date
+        VARCHAR description
+    }
 ```
-┌─────────────────────────┐
-│        Owner            │
-│─────────────────────────│         1     N    ┌─────────────────────┐
-│  id          INT  PK    │◀──────────────────│        Pet          │
-│  first_name  STR        │                    │─────────────────────│
-│  last_name   STR        │                    │  id        INT  PK  │
-│  address     STR        │                    │  name      STR      │
-│  city        STR        │                    │  birth_date DATE    │
-│  telephone   STR(10)    │                    │  type_id   FK ──┐   │
-└─────────────────────────┘                    │  owner_id  FK   │   │
-                                               └─────────────────┼───┘
-                                                                 │
-                                                                 ▼
-                                                        ┌─────────────┐
-                                                        │  PetType    │
-                                                        │─────────────│
-                                                        │  id   PK    │
-                                                        │  name STR   │
-                                                        └─────────────┘
 
-                            ┌─────────────────────────┐
-                            │        Visit            │
-                            │─────────────────────────│
-                            │  id          INT  PK    │
-                            │  pet_id      INT (FK)   │  ← 不是 JPA 關聯,
-                            │  visit_date  DATE       │     而是跨服務以 pet_id
-                            │  description VARCHAR    │     在 visits-service 維護
-                            └─────────────────────────┘
+### 跨服務資料邊界
 
-         ┌──────────────────────────┬──────────────────────────┐
-         ▼                          ▼                          ▼
-  customers-service            visits-service              vets-service
-  ─────────────────            ─────────────               ────────────
-  Owner / Pet / PetType         Visit                       Vet / Specialty
+```mermaid
+graph TB
+    subgraph CS["customers-service"]
+        Owner[Owner]
+        Pet[Pet]
+        PetType[PetType]
+    end
+    subgraph VS["visits-service"]
+        Visit[Visit]
+    end
+    subgraph TS["vets-service"]
+        Vet[Vet]
+        Specialty[Specialty]
+    end
 
-  服務之間是「資料邊界」,僅以 pet_id / vet_id 等 ID 互相引用,
-  不共用資料表也不共用實體。契約測試正是保護「引用 ID 與 API 結構」的工具。
+    Pet -. "pet_id 跨服務引用<br/>(非 JPA 關聯)" .-> Visit
+
+    classDef customers fill:#e8f5e1,stroke:#3a8a3a
+    classDef visits fill:#e0f0ff,stroke:#3068a8
+    classDef vets fill:#fff4d0,stroke:#a8782a
+    class Owner,Pet,PetType customers
+    class Visit visits
+    class Vet,Specialty vets
 ```
+
+> **資料邊界原則**:服務之間僅以 `pet_id` / `vet_id` 等 ID 互相引用,
+> 不共用資料表、也不共用實體類別。
+> **契約測試正是保護「引用 ID 與 API 結構」這一層的工具**。
 
 ---
 
